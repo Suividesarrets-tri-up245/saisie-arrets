@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<title>Saisie choisisseurs — arrêt</title>
+<style>
+:root{color-scheme:light;--bleu:#1d4f91;--fond:#f4f6f9;--ligne:#d5dbe3;--texte:#16202c;--doux:#5b6878;--rouge:#c0392b;--vert:#1f6f3e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--fond);color:var(--texte);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+header{background:var(--bleu);color:#fff;padding:14px 16px 12px}
+header h1{margin:0;font-size:22px;line-height:1.15}
+header p{margin:4px 0 0;font-size:14px;opacity:.9}
+main{max-width:640px;margin:0 auto;padding:12px 12px 120px}
+section{background:#fff;border:1px solid var(--ligne);border-radius:10px;padding:12px;margin-bottom:12px}
+h2{margin:0 0 8px;font-size:17px}
+label.case{display:flex;gap:10px;align-items:center;padding:9px 4px;border-bottom:1px solid #eef1f5;cursor:pointer}
+label.case:last-child{border-bottom:0}
+label.case input{width:22px;height:22px;flex:none;margin:0}
+input[type=text],input[type=search],textarea{width:100%;font:inherit;font-size:16px;padding:11px 12px;border:1px solid var(--ligne);border-radius:8px;background:#fff;color:var(--texte)}
+textarea{min-height:70px;resize:vertical}
+.res{margin-top:6px;max-height:300px;overflow:auto;border-radius:8px}
+.res button{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;padding:11px 12px;border:0;border-bottom:1px solid #eef1f5;background:#fff;font-size:16px;color:var(--texte)}
+.res button small{color:var(--doux)}
+.puces{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.puce{display:inline-flex;align-items:center;gap:6px;background:#e6eef9;border:1px solid #b9cbe6;border-radius:20px;padding:6px 6px 6px 12px;font-weight:600}
+.puce button{width:30px;height:30px;border-radius:15px;border:0;background:#fff;color:var(--rouge);font-size:18px;line-height:1}
+.recents button{border:1px dashed #9fb3cf;background:#fff;border-radius:20px;padding:7px 12px;font-size:15px;color:var(--bleu)}
+.note{font-size:13.5px;color:var(--doux);margin:6px 0 0}
+.err{color:var(--rouge);font-weight:600}
+.ok{color:var(--vert);font-weight:700}
+.barre{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--ligne);padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
+.barre div{max-width:640px;margin:0 auto;display:flex;gap:8px}
+.barre button{flex:1;min-height:50px;border-radius:10px;font-size:17px;font-weight:700;border:0}
+#envoyer{background:var(--bleu);color:#fff}
+#envoyer:disabled{background:#9aaac0}
+#copier{flex:0 0 auto;padding:0 14px;background:#fff;border:1px solid var(--ligne)!important;color:var(--texte)}
+pre{white-space:pre-wrap;background:#f7f9fc;border:1px solid var(--ligne);border-radius:8px;padding:10px;font-size:13.5px;margin:8px 0 0}
+ol{margin:6px 0 0;padding-left:22px}
+</style>
+</head>
+<body>
+<header><h1 id="titre">Arrêt — choisisseurs</h1><p id="sous">Pochet du Courval · atelier retriage</p></header>
+<main>
+  <section id="secPal"><h2>Palette(s) concernée(s)</h2><div id="pals"></div></section>
+  <section>
+    <h2>Choisisseur(s) concerné(s)</h2>
+    <input type="search" id="cherche" placeholder="Nom ou matricule…" autocomplete="off" enterkeyhint="search">
+    <div class="res" id="res"></div>
+    <div class="puces" id="choisis"></div>
+    <div class="puces recents" id="recents"></div>
+    <p class="note" id="etatListe">Chargement de la liste du personnel VC…</p>
+  </section>
+  <section><h2>Critères de l’arrêt</h2><div id="causes"></div></section>
+  <section><h2>Action mise en place</h2><textarea id="act" placeholder="Ex. : consigne redonnée au choisisseur, relais ajouté, cadence réduite, formation…"></textarea></section>
+  <section><h2>Commentaire <small style="font-weight:400;color:var(--doux)">(facultatif)</small></h2><textarea id="comm" placeholder="Remarque libre"></textarea></section>
+  <section><h2>Votre nom</h2><input type="text" id="par" placeholder="Chef d’équipe" autocomplete="name"></section>
+  <section id="secAide" hidden><h2>Dernière étape dans ntfy</h2><ol id="aide"></ol><pre id="apercu"></pre></section>
+</main>
+<div class="barre"><div><button id="copier" type="button">Copier</button><button id="envoyer" type="button">📤 Envoyer par ntfy</button></div></div>
+<script>
+{
+/* Page de saisie ouverte par le bouton « 👥 Choisisseurs » d'une notification d'arrêt (ntfy).
+   Aucune donnée dans ce fichier : l'arrêt arrive dans l'adresse (#…, jamais envoyée au serveur),
+   la liste du personnel VC arrive CHIFFRÉE par ntfy (canal <secret>-personnel, déposée par la feuille contrôleur).
+   ntfy.sh refuse qu'une page web publie : l'envoi passe par le partage Android vers l'appli ntfy,
+   sur le canal de l'UP ; la feuille contrôleur le lit et l'enregistre sur P: (page Arrêts + rapport de fin de quart). */
+const CAUSES = ['Cadence élevée', 'Défaut difficile à voir', 'Défaut récurrent', 'Manque de vigilance', 'Défaut mal connu / formation', 'Poste, éclairage, environnement', 'Autre'];
+const $ = i => document.getElementById(i);
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const nf = n => isFinite(+n) && n !== '' && n != null ? Math.round(+n).toLocaleString('fr-FR') : '—';
+const ls = { get(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+const b64uVersOctets = s => { s = String(s || '').replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
+const octetsVersB64u = u => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const jsonDepuisB64u = s => JSON.parse(new TextDecoder().decode(b64uVersOctets(s)));
+const jsonVersB64u = o => octetsVersB64u(new TextEncoder().encode(JSON.stringify(o)));
+
+const P = new URLSearchParams(location.hash.slice(1));
+const SECRET = String(P.get('s') || '').replace(/[^A-Za-z0-9_-]/g, ''), UP = String(P.get('u') || '').replace(/\D/g, '').slice(0, 1), LIGNE = String(P.get('l') || '').replace(/\D/g, '').slice(0, 3);
+let A = { p: [] }; try { A = jsonDepuisB64u(P.get('a')) || A; } catch (e) {}
+const PALS = Array.isArray(A.p) ? A.p.filter(x => x && x.i) : [];
+const CANAL = SECRET && UP ? SECRET + '-up' + UP : '';
+const choisis = [];
+let personnel = [];   // [[matricule, nom], …]
+
+if (!SECRET || !UP || !LIGNE || !PALS.length) {
+  document.querySelector('main').innerHTML = '<section><h2>Ouvrez cette page depuis une notification</h2><p>Appuyez sur le bouton « 👥 Choisisseurs » d’une notification d’arrêt dans l’appli ntfy.</p></section>';
+  document.querySelector('.barre').hidden = true;
+} else {
+  $('titre').textContent = 'Arrêt IS' + LIGNE + ' — choisisseurs';
+  $('sous').textContent = [A.r ? 'Réf ' + A.r : '', A.d || '', 'UP' + UP].filter(Boolean).join(' · ');
+  $('pals').innerHTML = PALS.map((x, k) => '<label class="case"><input type="checkbox" data-k="' + k + '" checked><span><b>Palette ' + esc(x.n ?? '—') + '</b> · ' + nf(x.q) + ' fl.' + (x.h ? ' · ' + esc(x.h) : '') + (x.f ? '<br><small style="color:var(--doux)">' + esc(x.f) + '</small>' : '') + '</span></label>').join('');
+  if (PALS.length === 1) $('pals').querySelector('input').disabled = true;
+  $('causes').innerHTML = CAUSES.map((c, k) => '<label class="case"><input type="checkbox" data-c="' + k + '"><span>' + esc(c) + '</span></label>').join('');
+  $('par').value = ls.get('saisie-par') || '';
+  dessinerChoisis(); dessinerRecents();
+  chargerPersonnel();
+}
+
+function dessinerChoisis() {
+  $('choisis').innerHTML = choisis.map((c, k) => '<span class="puce">' + esc(c.n) + '<button type="button" aria-label="Retirer ' + esc(c.n) + '" data-x="' + k + '">×</button></span>').join('');
+  $('choisis').querySelectorAll('[data-x]').forEach(b => b.onclick = () => { choisis.splice(+b.dataset.x, 1); dessinerChoisis(); dessinerRecents(); });
+}
+function dessinerRecents() {
+  const r = (ls.get('saisie-recents') || []).filter(x => !choisis.some(c => c.n === x.n && c.m === x.m)).slice(0, 8);
+  $('recents').innerHTML = r.length ? r.map((x, k) => '<button type="button" data-r="' + k + '">+ ' + esc(x.n) + '</button>').join('') : '';
+  $('recents').querySelectorAll('[data-r]').forEach(b => b.onclick = () => ajouter(r[+b.dataset.r]));
+}
+function ajouter(p) {
+  if (!p || !p.n || choisis.some(c => c.n === p.n && c.m === p.m)) return;
+  choisis.push({ m: p.m || '', n: p.n }); $('cherche').value = ''; $('res').innerHTML = ''; dessinerChoisis(); dessinerRecents();
+}
+const sansAccent = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+$('cherche').oninput = () => {
+  const t = sansAccent($('cherche').value.trim());
+  if (!t) { $('res').innerHTML = ''; return; }
+  const mots = t.split(/\s+/);
+  const l = personnel.filter(([m, n]) => { const x = sansAccent(n) + ' ' + m; return mots.every(w => x.includes(w)); }).slice(0, 30);
+  let h = l.map(([m, n], k) => '<button type="button" data-p="' + k + '"><span>' + esc(n) + '</span><small>' + esc(m) + '</small></button>').join('');
+  const libre = $('cherche').value.trim();
+  if (!l.length && libre.length >= 3) h = '<button type="button" data-libre="1"><span>Ajouter « ' + esc(libre) + ' »</span><small>hors liste</small></button>';
+  $('res').innerHTML = h;
+  $('res').querySelectorAll('[data-p]').forEach(b => b.onclick = () => { const [m, n] = l[+b.dataset.p]; ajouter({ m, n }); });
+  const bl = $('res').querySelector('[data-libre]'); if (bl) bl.onclick = () => ajouter({ m: '', n: libre.replace(/\s+/g, ' ') });
+};
+
+/* ---- liste du personnel VC (chiffrée) ---- */
+async function cle() {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(SECRET), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: new TextEncoder().encode('pochet-saisie-v1'), iterations: 60000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+}
+async function dechiffrer(k, b64) { const u = b64uVersOctets(b64); const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.slice(0, 12) }, k, u.slice(12)); return JSON.parse(new TextDecoder().decode(pt)); }
+async function chargerPersonnel() {
+  const cache = ls.get('saisie-personnel-' + SECRET.slice(-6));
+  if (cache && Array.isArray(cache.l)) { personnel = cache.l; $('etatListe').textContent = personnel.length + ' personnes (liste gardée sur ce téléphone, mise à jour en cours…)'; }
+  try {
+    if (!window.crypto || !crypto.subtle) throw new Error('chiffrement indisponible sur ce navigateur');
+    const r = await fetch('https://ntfy.sh/' + encodeURIComponent(SECRET + '-personnel') + '/json?poll=1&since=all', { cache: 'no-store' });
+    if (!r.ok) throw new Error('ntfy répond ' + r.status);
+    const msgs = (await r.text()).split('\n').filter(Boolean).map(x => { try { return JSON.parse(x); } catch (e) { return null; } }).filter(x => x && x.event === 'message' && /^PERSO1 /.test(x.message || ''));
+    const vers = new Map();
+    msgs.forEach(x => { const m = x.message.match(/^PERSO1 (\w+) (\d+)\/(\d+) (\S+)$/); if (!m) return; const v = vers.get(m[1]) || { n: +m[3], t: 0, parts: {} }; v.parts[m[2]] = m[4]; v.t = Math.max(v.t, x.time || 0); vers.set(m[1], v); });
+    const complets = [...vers.entries()].filter(([, v]) => Object.keys(v.parts).length === v.n).sort((a, b) => b[1].t - a[1].t);
+    if (!complets.length) throw new Error('liste pas encore déposée par la feuille contrôleur');
+    const [ver, v] = complets[0];
+    const k = await cle(); let l = [];
+    for (let i = 1; i <= v.n; i++) l = l.concat(await dechiffrer(k, v.parts[i]));
+    personnel = l.filter(x => Array.isArray(x) && x[1]).map(x => [String(x[0] || ''), String(x[1])]).sort((a, b) => a[1].localeCompare(b[1], 'fr'));
+    ls.set('saisie-personnel-' + SECRET.slice(-6), { v: ver, l: personnel });
+    $('etatListe').textContent = personnel.length + ' personnes dans la liste du personnel VC.';
+  } catch (e) {
+    $('etatListe').innerHTML = personnel.length ? personnel.length + ' personnes (liste gardée sur ce téléphone ; mise à jour impossible : ' + esc(e.message || e) + ')' : '<span class="err">Liste du personnel indisponible (' + esc(e.message || e) + ').</span> Vous pouvez taper les noms à la main.';
+  }
+}
+
+/* ---- envoi : texte lisible + ligne codée lue par la feuille contrôleur ---- */
+function construire() {
+  const pals = PALS.filter((x, k) => { const c = $('pals').querySelector('[data-k="' + k + '"]'); return !c || c.checked; });
+  const causes = [...$('causes').querySelectorAll('[data-c]')].filter(c => c.checked).map(c => CAUSES[+c.dataset.c]);
+  const par = $('par').value.trim().replace(/\s+/g, ' '), cm = $('comm').value.trim(), ac = $('act').value.trim();
+  if (!pals.length) return { err: 'Cochez au moins une palette.' };
+  if (!choisis.length && !causes.length && !ac) return { err: 'Choisissez au moins un choisisseur, un critère ou une action.' };
+  const texte = ['👥 Saisie arrêt IS' + LIGNE + ' · ' + pals.map(x => 'palette ' + (x.n ?? '—')).join(', '),
+    'Choisisseurs : ' + (choisis.length ? choisis.map(c => c.n).join(', ') : 'non indiqués'),
+    causes.length ? 'Critères : ' + causes.join(' / ') : '',
+    ac ? 'Action mise en place : ' + ac : '',
+    cm ? 'Commentaire : ' + cm : '',
+    'Saisi par ' + (par || '?') + ' (téléphone)',
+    '#SAISIE1 ' + jsonVersB64u({ v: 1, l: LIGNE, ids: pals.map(x => x.i), ch: choisis.map(c => ({ m: c.m, n: c.n })), c: causes, ac, cm, par, t: Date.now() })
+  ].filter(Boolean).join('\n');
+  return { texte, par };
+}
+function memoriser(par) {
+  ls.set('saisie-par', par);
+  const r = choisis.concat((ls.get('saisie-recents') || []).filter(x => !choisis.some(c => c.n === x.n && c.m === x.m))).slice(0, 12);
+  ls.set('saisie-recents', r);
+}
+function aide(texte, partage) {
+  $('secAide').hidden = false;
+  $('aide').innerHTML = (partage ? '<li>Dans la liste de partage, choisissez <b>ntfy</b>.</li>' : '<li>Ouvrez l’appli <b>ntfy</b>, puis le canal ci-dessous, et collez le texte copié.</li>')
+    + '<li>Canal : <b>' + esc(CANAL) + '</b></li><li>Appuyez sur <b>Envoyer</b>. La feuille contrôleur l’enregistre sur P: en une minute environ (page Arrêts et rapport de fin de quart).</li>';
+  $('apercu').textContent = texte;
+  $('secAide').scrollIntoView({ behavior: 'smooth' });
+}
+$('envoyer').onclick = async () => {
+  const r = construire(); if (r.err) { alert(r.err); return; }
+  memoriser(r.par);
+  if (navigator.share) {
+    try { aide(r.texte, true); await navigator.share({ text: r.texte }); return; }
+    catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  try { await navigator.clipboard.writeText(r.texte); } catch (e) {}
+  aide(r.texte, false);
+};
+$('copier').onclick = async () => {
+  const r = construire(); if (r.err) { alert(r.err); return; }
+  memoriser(r.par);
+  try { await navigator.clipboard.writeText(r.texte); $('copier').textContent = '✔ Copié'; setTimeout(() => $('copier').textContent = 'Copier', 2000); } catch (e) {}
+  aide(r.texte, false);
+};
+}
+</script>
+</body>
+</html>
