@@ -56,7 +56,8 @@ ol{margin:6px 0 0;padding-left:22px}
   <section><h2>Critères de l’arrêt</h2><div id="causes"></div></section>
   <section><h2>Action mise en place</h2><textarea id="act" placeholder="Ex. : consigne redonnée au choisisseur, relais ajouté, cadence réduite, formation…"></textarea></section>
   <section><h2>Commentaire <small style="font-weight:400;color:var(--doux)">(facultatif)</small></h2><textarea id="comm" placeholder="Remarque libre"></textarea></section>
-  <section><h2>Votre nom</h2><input type="text" id="par" placeholder="Chef d’équipe" autocomplete="name"></section>
+  <section><h2>Votre nom</h2><input type="search" id="par" placeholder="Nom ou matricule (liste du personnel VC)" autocomplete="off" enterkeyhint="done"><div class="res" id="resPar"></div></section>
+  <p class="note" id="etatEnvoi" hidden></p>
   <section id="secAide" hidden><h2>Dernière étape dans ntfy</h2><ol id="aide"></ol><pre id="apercu"></pre></section>
 </main>
 <div class="barre"><div><button id="copier" type="button">Copier</button><button id="envoyer" type="button">📤 Envoyer par ntfy</button></div></div>
@@ -82,6 +83,8 @@ const SECRET = String(P.get('s') || '').replace(/[^A-Za-z0-9_-]/g, ''), UP = Str
 let A = { p: [] }; try { A = jsonDepuisB64u(P.get('a')) || A; } catch (e) {}
 const PALS = Array.isArray(A.p) ? A.p.filter(x => x && x.i) : [];
 const CANAL = SECRET && UP ? SECRET + '-up' + UP : '';
+/* v2 (19/12) : relais GitHub privé (un seul appui) — dépôt et clé passés par la notification */
+const GH_DEPOT = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/.test(P.get('g') || '') ? P.get('g') : '', GH_CLE = /^[A-Za-z0-9_]{20,255}$/.test(P.get('k') || '') ? P.get('k') : '';
 const choisis = [];
 let personnel = [];   // [[matricule, nom], …]
 
@@ -96,6 +99,7 @@ if (!SECRET || !UP || !LIGNE || !PALS.length) {
   $('causes').innerHTML = CAUSES.map((c, k) => '<label class="case"><input type="checkbox" data-c="' + k + '"><span>' + esc(c) + '</span></label>').join('');
   $('par').value = ls.get('saisie-par') || '';
   dessinerChoisis(); dessinerRecents();
+  if (GH_DEPOT && GH_CLE) { $('envoyer').textContent = '📤 Envoyer'; $('copier').hidden = true; }
   chargerPersonnel();
 }
 
@@ -126,11 +130,23 @@ $('cherche').oninput = () => {
   const bl = $('res').querySelector('[data-libre]'); if (bl) bl.onclick = () => ajouter({ m: '', n: libre.replace(/\s+/g, ' ') });
 };
 
+/* 21/12 (Patrick) : « Votre nom » propose aussi la liste du personnel VC (texte libre toujours possible) */
+$('par').oninput = () => {
+  const t = sansAccent($('par').value.trim());
+  if (!t) { $('resPar').innerHTML = ''; return; }
+  const mots = t.split(/\s+/);
+  const l = personnel.filter(([m, n]) => { const x = sansAccent(n) + ' ' + m; return mots.every(w => x.includes(w)); }).slice(0, 30);
+  if (l.length === 1 && sansAccent(l[0][1]) === t) { $('resPar').innerHTML = ''; return; }
+  $('resPar').innerHTML = l.map(([m, n], k) => '<button type="button" data-p="' + k + '"><span>' + esc(n) + '</span><small>' + esc(m) + '</small></button>').join('');
+  $('resPar').querySelectorAll('[data-p]').forEach(b => b.onclick = () => { $('par').value = l[+b.dataset.p][1]; $('resPar').innerHTML = ''; ls.set('saisie-par', $('par').value); });
+};
+
 /* ---- liste du personnel VC (chiffrée) ---- */
 async function cle() {
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(SECRET), 'PBKDF2', false, ['deriveKey']);
-  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: new TextEncoder().encode('pochet-saisie-v1'), iterations: 60000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: new TextEncoder().encode('pochet-saisie-v1'), iterations: 60000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
+async function chiffrer(k, obj) { const iv = crypto.getRandomValues(new Uint8Array(12)); const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, new TextEncoder().encode(JSON.stringify(obj)))); const u = new Uint8Array(12 + ct.length); u.set(iv, 0); u.set(ct, 12); return octetsVersB64u(u); }
 async function dechiffrer(k, b64) { const u = b64uVersOctets(b64); const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.slice(0, 12) }, k, u.slice(12)); return JSON.parse(new TextDecoder().decode(pt)); }
 async function chargerPersonnel() {
   const cache = ls.get('saisie-personnel-' + SECRET.slice(-6));
@@ -162,15 +178,16 @@ function construire() {
   const par = $('par').value.trim().replace(/\s+/g, ' '), cm = $('comm').value.trim(), ac = $('act').value.trim();
   if (!pals.length) return { err: 'Cochez au moins une palette.' };
   if (!choisis.length && !causes.length && !ac) return { err: 'Choisissez au moins un choisisseur, un critère ou une action.' };
+  const objet = { v: 1, l: LIGNE, ids: pals.map(x => x.i), ch: choisis.map(c => ({ m: c.m, n: c.n })), c: causes, ac, cm, par, t: Date.now() };
   const texte = ['👥 Saisie arrêt IS' + LIGNE + ' · ' + pals.map(x => 'palette ' + (x.n ?? '—')).join(', '),
     'Choisisseurs : ' + (choisis.length ? choisis.map(c => c.n).join(', ') : 'non indiqués'),
     causes.length ? 'Critères : ' + causes.join(' / ') : '',
     ac ? 'Action mise en place : ' + ac : '',
     cm ? 'Commentaire : ' + cm : '',
     'Saisi par ' + (par || '?') + ' (téléphone)',
-    '#SAISIE1 ' + jsonVersB64u({ v: 1, l: LIGNE, ids: pals.map(x => x.i), ch: choisis.map(c => ({ m: c.m, n: c.n })), c: causes, ac, cm, par, t: Date.now() })
+    '#SAISIE1 ' + jsonVersB64u(objet)
   ].filter(Boolean).join('\n');
-  return { texte, par };
+  return { texte, par, objet };
 }
 function memoriser(par) {
   ls.set('saisie-par', par);
@@ -184,9 +201,40 @@ function aide(texte, partage) {
   $('apercu').textContent = texte;
   $('secAide').scrollIntoView({ behavior: 'smooth' });
 }
+let envoiEnCours = false, GH_ECHEC = false;
+async function envoyerGitHub(r) {
+  const k = await cle();
+  const corps = { title: 'Saisie arrêt IS' + LIGNE, body: 'SAISIE2 ' + await chiffrer(k, r.objet) };
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 20000);
+  try {
+    const rep = await fetch('https://api.github.com/repos/' + GH_DEPOT + '/issues', { method: 'POST', signal: ctl.signal, cache: 'no-store',
+      headers: { 'Authorization': 'Bearer ' + GH_CLE, 'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json' }, body: JSON.stringify(corps) });
+    if (rep.status === 401) throw new Error('clé GitHub refusée (expirée ?)');
+    if (rep.status === 404 || rep.status === 403) throw new Error('dépôt GitHub introuvable ou clé sans droit sur les « issues » (' + rep.status + ')');
+    if (!rep.ok) throw new Error('GitHub répond ' + rep.status);
+  } finally { clearTimeout(t); }
+}
+function envoye() {
+  $('secAide').hidden = false;
+  $('secAide').querySelector('h2').textContent = '✅ Envoyé';
+  $('aide').innerHTML = '<li>La feuille contrôleur l’enregistre sur P: dans la minute (page Arrêts et rapport de fin de quart).</li><li>Vous pouvez fermer cette page.</li>';
+  $('apercu').hidden = true;
+  $('envoyer').textContent = '✅ Envoyé'; $('envoyer').disabled = true;
+  $('secAide').scrollIntoView({ behavior: 'smooth' });
+}
 $('envoyer').onclick = async () => {
+  if (envoiEnCours) return;
   const r = construire(); if (r.err) { alert(r.err); return; }
   memoriser(r.par);
+  if (GH_DEPOT && GH_CLE && !GH_ECHEC) {
+    envoiEnCours = true; $('envoyer').disabled = true; $('envoyer').textContent = '⏳ Envoi…';
+    try { await envoyerGitHub(r); envoye(); return; }
+    catch (e) {
+      $('envoyer').disabled = false; $('envoyer').textContent = '📤 Envoyer par ntfy';
+      $('etatEnvoi').hidden = false; $('etatEnvoi').innerHTML = '<span class="err">Envoi direct impossible : ' + esc((e && e.name === 'AbortError') ? 'pas de réseau' : (e.message || e)) + '.</span> Appuyez de nouveau pour passer par l’appli ntfy.';
+      GH_ECHEC = true; return;
+    } finally { envoiEnCours = false; }
+  }
   if (navigator.share) {
     try { aide(r.texte, true); await navigator.share({ text: r.texte }); return; }
     catch (e) { if (e && e.name === 'AbortError') return; }
