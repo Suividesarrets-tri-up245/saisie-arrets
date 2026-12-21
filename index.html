@@ -273,6 +273,10 @@ function envoye() {
   $('apercu').hidden = true;
   $('envoyer').textContent = '✅ Envoyé'; $('envoyer').disabled = true;
   $('secAide').scrollIntoView({ behavior: 'smooth' });
+  /* 21/12 (Patrick : « la page ne se ferme pas ») : écran « Envoyé » plein écran, puis fermeture de l'onglet si le téléphone l'autorise */
+  document.querySelector('main').innerHTML = '<section style="text-align:center;padding:36px 16px"><div style="font-size:64px">✅</div><h2 style="font-size:22px">Envoyé</h2><p>Merci' + ($('par') && $('par').value ? ' ' + esc($('par').value.trim()) : '') + '. La page va se fermer.</p><p class="note">Si elle reste ouverte : appuyez sur ◀ (retour) pour revenir à ntfy.</p></section>';
+  document.querySelector('.barre').hidden = true; window.scrollTo(0, 0);
+  setTimeout(() => { try { window.close(); } catch (e) {} setTimeout(() => { try { if (history.length > 1) history.back(); } catch (e) {} }, 400); }, 1500);
 }
 $('envoyer').onclick = async () => {
   if (envoiEnCours) return;
