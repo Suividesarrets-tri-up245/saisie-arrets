@@ -39,13 +39,17 @@ textarea{min-height:70px;resize:vertical}
 #copier{flex:0 0 auto;padding:0 14px;background:#fff;border:1px solid var(--ligne)!important;color:var(--texte)}
 pre{white-space:pre-wrap;background:#f7f9fc;border:1px solid var(--ligne);border-radius:8px;padding:10px;font-size:13.5px;margin:8px 0 0}
 ol{margin:6px 0 0;padding-left:22px}
+/* 21/12 : mode Mécano Vision */
+.vpal{border-bottom:1px solid #eef1f5;padding:8px 2px}.vpal:last-child{border-bottom:0}
+.vdef{display:flex;gap:10px;align-items:center;padding:9px 10px;margin:6px 0 0;border:1px solid var(--ligne);border-radius:10px;cursor:pointer;font-size:15.5px}
+.vdef input{width:24px;height:24px;flex:none;margin:0}.vdef.on{background:#e7f6ec;border-color:#1f6f3e;color:#14532d;font-weight:700}
 </style>
 </head>
 <body>
 <header><h1 id="titre">Arrêt — choisisseurs</h1><p id="sous">Pochet du Courval · atelier retriage</p></header>
 <main>
   <section id="secPal"><h2>Palette(s) concernée(s)</h2><div id="pals"></div></section>
-  <section>
+  <section class="ch">
     <h2>Choisisseur(s) concerné(s)</h2>
     <input type="search" id="cherche" placeholder="Nom ou matricule…" autocomplete="off" enterkeyhint="search">
     <div class="res" id="res"></div>
@@ -53,9 +57,9 @@ ol{margin:6px 0 0;padding-left:22px}
     <div class="puces recents" id="recents"></div>
     <p class="note" id="etatListe">Chargement de la liste du personnel VC…</p>
   </section>
-  <section><h2>Critères de l’arrêt</h2><div id="causes"></div></section>
-  <section><h2>Action mise en place</h2><textarea id="act" placeholder="Ex. : consigne redonnée au choisisseur, relais ajouté, cadence réduite, formation…"></textarea></section>
-  <section><h2>Commentaire <small style="font-weight:400;color:var(--doux)">(facultatif)</small></h2><textarea id="comm" placeholder="Remarque libre"></textarea></section>
+  <section class="ch"><h2>Critères de l’arrêt</h2><div id="causes"></div></section>
+  <section class="ch"><h2>Action mise en place</h2><textarea id="act" placeholder="Ex. : consigne redonnée au choisisseur, relais ajouté, cadence réduite, formation…"></textarea></section>
+  <section class="ch"><h2>Commentaire <small style="font-weight:400;color:var(--doux)">(facultatif)</small></h2><textarea id="comm" placeholder="Remarque libre"></textarea></section>
   <section><h2>Votre nom</h2><input type="search" id="par" placeholder="Nom ou matricule (liste du personnel VC)" autocomplete="off" enterkeyhint="done"><div class="res" id="resPar"></div></section>
   <p class="note" id="etatEnvoi" hidden></p>
   <section id="secAide" hidden><h2>Dernière étape dans ntfy</h2><ol id="aide"></ol><pre id="apercu"></pre></section>
@@ -83,6 +87,10 @@ const SECRET = String(P.get('s') || '').replace(/[^A-Za-z0-9_-]/g, ''), UP = Str
 let A = { p: [] }; try { A = jsonDepuisB64u(P.get('a')) || A; } catch (e) {}
 const PALS = Array.isArray(A.p) ? A.p.filter(x => x && x.i) : [];
 const CANAL = SECRET && UP ? SECRET + '-up' + UP : '';
+/* 21/12 (Patrick) : bouton « 🔧 Mécano Vision » des notifications (arrêt, rebuts vision, rebuts arche, MOD) :
+   même page, mode m=v : le mécano coche, pour chaque palette, les rebuts (défauts) que les visions ont réussi à éjecter. */
+const VISION = P.get('m') === 'v';
+const defsDe = x => (Array.isArray(x.fd) && x.fd.length ? x.fd.map(String) : String(x.f || '').split(',')).map(t => t.replace(/\s*\*(MA|MI|CR)\s*$/, '').trim()).filter(Boolean);
 /* v2 (19/12) : relais GitHub privé (un seul appui) — dépôt et clé passés par la notification */
 const GH_DEPOT = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/.test(P.get('g') || '') ? P.get('g') : '', GH_CLE = /^[A-Za-z0-9_]{20,255}$/.test(P.get('k') || '') ? P.get('k') : '';
 const choisis = [];
@@ -91,6 +99,19 @@ let personnel = [];   // [[matricule, nom], …]
 if (!SECRET || !UP || !LIGNE || !PALS.length) {
   document.querySelector('main').innerHTML = '<section><h2>Ouvrez cette page depuis une notification</h2><p>Appuyez sur le bouton « 👥 Choisisseurs » d’une notification d’arrêt dans l’appli ntfy.</p></section>';
   document.querySelector('.barre').hidden = true;
+} else if (VISION) {
+  document.title = 'Mécano Vision — IS' + LIGNE;
+  $('titre').textContent = '🔧 Mécano Vision — IS' + LIGNE;
+  $('sous').textContent = [A.r ? 'Réf ' + A.r : '', A.d || '', 'UP' + UP].filter(Boolean).join(' · ');
+  document.querySelectorAll('section.ch').forEach(x => x.hidden = true);
+  $('secPal').querySelector('h2').textContent = 'Cochez les rebuts éjectés par les visions';
+  $('pals').innerHTML = PALS.map((x, k) => { const ds = defsDe(x); return '<div class="vpal"><b>Palette ' + esc(x.n ?? '—') + '</b> · ' + nf(x.q) + ' fl.' + (x.h ? ' · ' + esc(x.h) : '')
+    + (ds.length ? ds : ['Rebut (défaut non précisé)']).map((d, j) => '<label class="vdef"><input type="checkbox" data-vk="' + k + '" data-vd="' + j + '"><span>' + esc(d) + '</span></label>').join('') + '</div>'; }).join('')
+    + '<p class="note">Ne cochez rien pour une palette si aucun rebut n’a été éjecté par les visions.</p>';
+  $('pals').querySelectorAll('input[data-vk]').forEach(c => c.onchange = () => c.closest('label').classList.toggle('on', c.checked));
+  $('par').value = ls.get('saisie-par') || '';
+  if (GH_DEPOT && GH_CLE) { $('envoyer').textContent = '📤 Envoyer'; $('copier').hidden = true; }
+  chargerPersonnel();
 } else {
   $('titre').textContent = 'Arrêt IS' + LIGNE + ' — choisisseurs';
   $('sous').textContent = [A.r ? 'Réf ' + A.r : '', A.d || '', 'UP' + UP].filter(Boolean).join(' · ');
@@ -172,7 +193,20 @@ async function chargerPersonnel() {
 }
 
 /* ---- envoi : texte lisible + ligne codée lue par la feuille contrôleur ---- */
+function construireVision() {
+  const par = $('par').value.trim().replace(/\s+/g, ' ');
+  const ev = {};
+  PALS.forEach((x, k) => { const ds = defsDe(x).length ? defsDe(x) : ['Rebut (défaut non précisé)'];
+    ev[x.i] = [...$('pals').querySelectorAll('input[data-vk="' + k + '"]')].filter(c => c.checked).map(c => ds[+c.dataset.vd]); });
+  const objet = { v: 1, k: 'vis', l: LIGNE, ids: PALS.map(x => x.i), ev, par, t: Date.now() };
+  const texte = ['🔧 Mécano Vision IS' + LIGNE,
+    ...PALS.map(x => 'Palette ' + (x.n ?? '—') + ' : ' + (ev[x.i].length ? 'éjecté par vision : ' + ev[x.i].join(', ') : 'rien éjecté')),
+    'Saisi par ' + (par || '?') + ' (téléphone)',
+    '#SAISIE1 ' + jsonVersB64u(objet)].join('\n');
+  return { texte, par, objet };
+}
 function construire() {
+  if (VISION) return construireVision();
   const pals = PALS.filter((x, k) => { const c = $('pals').querySelector('[data-k="' + k + '"]'); return !c || c.checked; });
   const causes = [...$('causes').querySelectorAll('[data-c]')].filter(c => c.checked).map(c => CAUSES[+c.dataset.c]);
   const par = $('par').value.trim().replace(/\s+/g, ' '), cm = $('comm').value.trim(), ac = $('act').value.trim();
@@ -191,6 +225,7 @@ function construire() {
 }
 function memoriser(par) {
   ls.set('saisie-par', par);
+  if (VISION) return;
   const r = choisis.concat((ls.get('saisie-recents') || []).filter(x => !choisis.some(c => c.n === x.n && c.m === x.m))).slice(0, 12);
   ls.set('saisie-recents', r);
 }
@@ -204,7 +239,7 @@ function aide(texte, partage) {
 let envoiEnCours = false, GH_ECHEC = false;
 async function envoyerGitHub(r) {
   const k = await cle();
-  const corps = { title: 'Saisie arrêt IS' + LIGNE, body: 'SAISIE2 ' + await chiffrer(k, r.objet) };
+  const corps = { title: (VISION ? 'Mécano Vision IS' : 'Saisie arrêt IS') + LIGNE, body: 'SAISIE2 ' + await chiffrer(k, r.objet) };
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 20000);
   try {
     const rep = await fetch('https://api.github.com/repos/' + GH_DEPOT + '/issues', { method: 'POST', signal: ctl.signal, cache: 'no-store',
@@ -221,12 +256,6 @@ function envoye() {
   $('apercu').hidden = true;
   $('envoyer').textContent = '✅ Envoyé'; $('envoyer').disabled = true;
   $('secAide').scrollIntoView({ behavior: 'smooth' });
-  /* 21/12 (Patrick) : la page se ferme toute seule après l'envoi. Chrome Android l'autorise pour un onglet ouvert depuis
-     une autre appli (ntfy) tant qu'on n'a pas navigué dedans ; sinon on indique le bouton retour. */
-  setTimeout(() => {
-    try { window.close(); } catch (e) {}
-    setTimeout(() => { $('aide').innerHTML = '<li>La feuille contrôleur l’enregistre sur P: dans la minute (page Arrêts et rapport de fin de quart).</li><li>Appuyez sur ◀ retour du téléphone pour fermer cette page.</li>'; }, 600);
-  }, 1500);
 }
 $('envoyer').onclick = async () => {
   if (envoiEnCours) return;
