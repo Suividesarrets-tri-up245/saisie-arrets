@@ -89,7 +89,7 @@ const jsonVersB64u = o => octetsVersB64u(new TextEncoder().encode(JSON.stringify
 const P = new URLSearchParams(location.hash.slice(1));
 const SECRET = String(P.get('s') || '').replace(/[^A-Za-z0-9_-]/g, ''), UP = String(P.get('u') || '').replace(/\D/g, '').slice(0, 1), LIGNE = String(P.get('l') || '').replace(/\D/g, '').slice(0, 3);
 let A = { p: [] }; try { A = jsonDepuisB64u(P.get('a')) || A; } catch (e) {}
-const PALS = Array.isArray(A.p) ? A.p.filter(x => x && x.i) : [];
+const PALS = Array.isArray(A.p) ? A.p.map(x => Array.isArray(x) ? { i: String(x[0] || ''), n: x[1], q: x[2], h: x[3] || '', fd: Array.isArray(x[4]) ? x[4] : [] } : x).filter(x => x && x.i) : [];   /* 21/12 : forme courte [id, palette, qté, heure, défauts] */
 const CANAL = SECRET && UP ? SECRET + '-up' + UP : '';
 /* 21/12 (Patrick) : bouton « 🔧 Mécano Vision » des notifications (arrêt, rebuts vision, rebuts arche, MOD) :
    même page, mode m=v : le mécano coche, pour chaque palette, les rebuts (défauts) que les visions ont réussi à éjecter. */
