@@ -44,6 +44,8 @@ ol{margin:6px 0 0;padding-left:22px}
 .vdn{margin:10px 0 4px;font-weight:600}.vopts{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .vo{border:1px solid var(--ligne);border-radius:9px;padding:8px 4px;text-align:center;font-size:14px;line-height:1.2;background:#fff;color:var(--texte);min-height:62px}
 .vo b{display:block;font-size:19px;margin-bottom:2px}.vo small{font-size:12px}.vo.on.v{background:#e7f6ec;border-color:#1f6f3e;color:#14532d;font-weight:700}.vo.on.n{background:#fdecec;border-color:#c0392b;color:#7f1d1d;font-weight:700}
+.achip{border:1px solid var(--ligne);border-radius:20px;padding:9px 14px;font-size:15px;background:#fff;color:var(--texte)}.achip.on{background:#e6eef9;border-color:var(--bleu);color:var(--bleu);font-weight:700}
+.vopts3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}.vo.res.on{background:#e7f6ec;border-color:#1f6f3e;color:#14532d;font-weight:700}
 .valerte{background:#fff4f4;border-color:#f1b5b5}.valerte .t{font-weight:700;color:#b91c1c;white-space:pre-line;margin-bottom:8px}
 </style>
 </head>
@@ -94,6 +96,11 @@ const CANAL = SECRET && UP ? SECRET + '-up' + UP : '';
 const VISION = P.get('m') === 'v';
 const REP = {};                                   /* choix : 'k|j' (palette k, défaut j) ou 'al' (alerte) -> 'v' vu par vision / 'n' non visionnable */
 const AL = A && A.al && typeof A.al === 'object' ? A.al : null;   /* alerte vision / arche : { k: clé, n: nom, x: détail } */
+/* 21/12 (Patrick : « les notifs rebuts vision doivent ouvrir une page différente : d'où venait la perte, quelle correction ») */
+const ALERTE = P.get('m') === 'a' && !!AL;
+const ORIGINES = AL && AL.ty === 'arche' ? ['⚙️ Panne déchargeur d’arche', '🦾 Pince défectueuse', 'Autre'] : ['📷 Réglage vision trop sévère', '🍾 Vrais défauts en hausse', '⚙️ Panne / bourrage', 'Autre'];
+const RESULTATS = [['ok', '✅', 'Revenu à la normale'], ['surv', '👀', 'À surveiller'], ['haut', '❌', 'Toujours élevé']];
+const CHOIX_AL = { o: new Set(), res: '' };
 const defsV = x => { const d = defsDe(x); return d.length ? d : ['Rebut (défaut non précisé)']; };
 const defsDe = x => (Array.isArray(x.fd) && x.fd.length ? x.fd.map(String) : String(x.f || '').split(',')).map(t => t.replace(/\s*\*(MA|MI|CR)\s*$/, '').trim()).filter(Boolean);
 /* v2 (19/12) : relais GitHub privé (un seul appui) — dépôt et clé passés par la notification */
@@ -101,9 +108,29 @@ const GH_DEPOT = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/.test(P.get('g'
 const choisis = [];
 let personnel = [];   // [[matricule, nom], …]
 
-if (!SECRET || !UP || !LIGNE || !PALS.length) {
+if (!SECRET || !UP || !LIGNE || (!PALS.length && !ALERTE)) {
   document.querySelector('main').innerHTML = '<section><h2>Ouvrez cette page depuis une notification</h2><p>Appuyez sur le bouton « 👥 Choisisseurs » d’une notification d’arrêt dans l’appli ntfy.</p></section>';
   document.querySelector('.barre').hidden = true;
+} else if (ALERTE) {
+  document.title = (AL.n || 'Alerte') + ' — IS' + LIGNE;
+  document.querySelector('header').style.background = '#9b1c1c';
+  $('titre').textContent = '⚠️ ' + (AL.ti || ((AL.n || 'Alerte') + ' IS' + LIGNE));
+  $('sous').textContent = [A.r ? 'Réf ' + A.r : '', A.d || '', 'UP' + UP].filter(Boolean).join(' · ');
+  document.querySelectorAll('section.ch').forEach(x => x.hidden = true);
+  $('par').parentNode.appendChild($('etatListe'));
+  const lx = String(AL.x || '').split('\n').filter(Boolean);
+  $('secPal').className = 'valerte';
+  $('secPal').innerHTML = '<div class="t">' + esc(lx[0] || '') + '</div>' + lx.slice(1).map(l => '<div style="font-size:14.5px">' + esc(l) + '</div>').join('');
+  if (AL.ty === 'arche') $('secPal').insertAdjacentHTML('afterend', '<section><h2>D’où venait la perte ?</h2><div class="puces" id="orig">' + ORIGINES.map((o, k) => '<button type="button" class="achip" data-o="' + k + '">' + esc(o) + '</button>').join('') + '</div></section>'
+    + '<section><h2>Commentaire</h2><textarea id="corr" placeholder="Ce que vous avez constaté et fait sur l’arche…"></textarea></section>');
+  else $('secPal').insertAdjacentHTML('afterend', '<section><h2>D’où venait la perte ?</h2><div class="puces" id="orig">' + ORIGINES.map((o, k) => '<button type="button" class="achip" data-o="' + k + '">' + esc(o) + '</button>').join('') + '</div></section>'
+    + '<section><h2>Quelle correction avez-vous apportée ?</h2><textarea id="corr" placeholder="Ex. : seuil glaçure passé de 40 à 55, caméra nettoyée…"></textarea></section>'
+    + '<section><h2>Résultat</h2><div class="vopts3">' + RESULTATS.map(([c, i, t]) => '<button type="button" class="vo res" data-res="' + c + '"><b>' + i + '</b>' + esc(t) + '</button>').join('') + '</div></section>');
+  document.querySelectorAll('.achip').forEach(b => b.onclick = () => { const k = +b.dataset.o; if (CHOIX_AL.o.has(k)) CHOIX_AL.o.delete(k); else CHOIX_AL.o.add(k); b.classList.toggle('on', CHOIX_AL.o.has(k)); });
+  document.querySelectorAll('.vo.res').forEach(b => b.onclick = () => { CHOIX_AL.res = CHOIX_AL.res === b.dataset.res ? '' : b.dataset.res; document.querySelectorAll('.vo.res').forEach(x => x.classList.toggle('on', x.dataset.res === CHOIX_AL.res)); });
+  $('par').value = ls.get('saisie-par') || '';
+  if (GH_DEPOT && GH_CLE) { $('envoyer').textContent = '📤 Envoyer'; $('copier').hidden = true; }
+  chargerPersonnel();
 } else if (VISION) {
   document.title = 'Mécano Vision — IS' + LIGNE;
   $('titre').textContent = '🔧 Mécano Vision — IS' + LIGNE;
@@ -207,6 +234,19 @@ async function chargerPersonnel() {
 }
 
 /* ---- envoi : texte lisible + ligne codée lue par la feuille contrôleur ---- */
+function construireAlerte() {
+  const par = $('par').value.trim().replace(/\s+/g, ' ');
+  const o = [...CHOIX_AL.o].sort().map(k => ORIGINES[k].replace(/^[^A-Za-zÀ-ÿ]+/, ''));
+  const cor = $('corr').value.trim();
+  if (!o.length && !cor && !CHOIX_AL.res) return { err: AL.ty === 'arche' ? 'Choisissez l’origine ou écrivez un commentaire.' : 'Indiquez au moins l’origine, la correction ou le résultat.' };
+  if (!par) return { err: 'Indiquez votre nom.' };
+  const resT = (RESULTATS.find(r => r[0] === CHOIX_AL.res) || [])[2] || '';
+  const objet = { v: 1, k: 'al', l: LIGNE, ids: ['alerte'], al: { k: String(AL.k || ''), n: String(AL.n || ''), x: String(AL.x || ''), ty: AL.ty === 'arche' ? 'arche' : 'vision' }, o, cor, res: CHOIX_AL.res, par, t: Date.now() };
+  const texte = ['⚠️ ' + (AL.n || 'Alerte') + ' IS' + LIGNE + ' — réponse du mécano',
+    o.length ? 'Origine : ' + o.join(', ') : '', cor ? (AL.ty === 'arche' ? 'Commentaire : ' : 'Correction : ') + cor : '', resT ? 'Résultat : ' + resT : '',
+    'Saisi par ' + par + ' (téléphone)', '#SAISIE1 ' + jsonVersB64u(objet)].filter(Boolean).join('\n');
+  return { texte, par, objet };
+}
 function construireVision() {
   const par = $('par').value.trim().replace(/\s+/g, ' ');
   const ev = {};
@@ -223,6 +263,7 @@ function construireVision() {
   return { texte, par, objet };
 }
 function construire() {
+  if (ALERTE) return construireAlerte();
   if (VISION) return construireVision();
   const pals = PALS.filter((x, k) => { const c = $('pals').querySelector('[data-k="' + k + '"]'); return !c || c.checked; });
   const causes = [...$('causes').querySelectorAll('[data-c]')].filter(c => c.checked).map(c => CAUSES[+c.dataset.c]);
@@ -242,7 +283,7 @@ function construire() {
 }
 function memoriser(par) {
   ls.set('saisie-par', par);
-  if (VISION) return;
+  if (VISION || ALERTE) return;
   const r = choisis.concat((ls.get('saisie-recents') || []).filter(x => !choisis.some(c => c.n === x.n && c.m === x.m))).slice(0, 12);
   ls.set('saisie-recents', r);
 }
@@ -256,7 +297,7 @@ function aide(texte, partage) {
 let envoiEnCours = false, GH_ECHEC = false;
 async function envoyerGitHub(r) {
   const k = await cle();
-  const corps = { title: (VISION ? 'Mécano Vision IS' : 'Saisie arrêt IS') + LIGNE, body: 'SAISIE2 ' + await chiffrer(k, r.objet) };
+  const corps = { title: (ALERTE ? 'Alerte mécano IS' : VISION ? 'Mécano Vision IS' : 'Saisie arrêt IS') + LIGNE, body: 'SAISIE2 ' + await chiffrer(k, r.objet) };
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 20000);
   try {
     const rep = await fetch('https://api.github.com/repos/' + GH_DEPOT + '/issues', { method: 'POST', signal: ctl.signal, cache: 'no-store',
