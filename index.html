@@ -221,6 +221,12 @@ function envoye() {
   $('apercu').hidden = true;
   $('envoyer').textContent = '✅ Envoyé'; $('envoyer').disabled = true;
   $('secAide').scrollIntoView({ behavior: 'smooth' });
+  /* 21/12 (Patrick) : la page se ferme toute seule après l'envoi. Chrome Android l'autorise pour un onglet ouvert depuis
+     une autre appli (ntfy) tant qu'on n'a pas navigué dedans ; sinon on indique le bouton retour. */
+  setTimeout(() => {
+    try { window.close(); } catch (e) {}
+    setTimeout(() => { $('aide').innerHTML = '<li>La feuille contrôleur l’enregistre sur P: dans la minute (page Arrêts et rapport de fin de quart).</li><li>Appuyez sur ◀ retour du téléphone pour fermer cette page.</li>'; }, 600);
+  }, 1500);
 }
 $('envoyer').onclick = async () => {
   if (envoiEnCours) return;
