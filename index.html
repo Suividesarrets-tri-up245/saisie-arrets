@@ -40,9 +40,11 @@ textarea{min-height:70px;resize:vertical}
 pre{white-space:pre-wrap;background:#f7f9fc;border:1px solid var(--ligne);border-radius:8px;padding:10px;font-size:13.5px;margin:8px 0 0}
 ol{margin:6px 0 0;padding-left:22px}
 /* 21/12 : mode Mécano Vision */
-.vpal{border-bottom:1px solid #eef1f5;padding:8px 2px}.vpal:last-child{border-bottom:0}
-.vdef{display:flex;gap:10px;align-items:center;padding:9px 10px;margin:6px 0 0;border:1px solid var(--ligne);border-radius:10px;cursor:pointer;font-size:15.5px}
-.vdef input{width:24px;height:24px;flex:none;margin:0}.vdef.on{background:#e7f6ec;border-color:#1f6f3e;color:#14532d;font-weight:700}
+.vpal{border-top:1px solid #eef1f5;padding-top:8px;margin-top:8px}.vpal:first-child{border:0;margin:0;padding:0}
+.vdn{margin:10px 0 4px;font-weight:600}.vopts{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.vo{border:1px solid var(--ligne);border-radius:9px;padding:8px 4px;text-align:center;font-size:14px;line-height:1.2;background:#fff;color:var(--texte);min-height:62px}
+.vo b{display:block;font-size:19px;margin-bottom:2px}.vo small{font-size:12px}.vo.on.v{background:#e7f6ec;border-color:#1f6f3e;color:#14532d;font-weight:700}.vo.on.n{background:#fdecec;border-color:#c0392b;color:#7f1d1d;font-weight:700}
+.valerte{background:#fff4f4;border-color:#f1b5b5}.valerte .t{font-weight:700;color:#b91c1c;white-space:pre-line;margin-bottom:8px}
 </style>
 </head>
 <body>
@@ -90,6 +92,9 @@ const CANAL = SECRET && UP ? SECRET + '-up' + UP : '';
 /* 21/12 (Patrick) : bouton « 🔧 Mécano Vision » des notifications (arrêt, rebuts vision, rebuts arche, MOD) :
    même page, mode m=v : le mécano coche, pour chaque palette, les rebuts (défauts) que les visions ont réussi à éjecter. */
 const VISION = P.get('m') === 'v';
+const REP = {};                                   /* choix : 'k|j' (palette k, défaut j) ou 'al' (alerte) -> 'v' vu par vision / 'n' non visionnable */
+const AL = A && A.al && typeof A.al === 'object' ? A.al : null;   /* alerte vision / arche : { k: clé, n: nom, x: détail } */
+const defsV = x => { const d = defsDe(x); return d.length ? d : ['Rebut (défaut non précisé)']; };
 const defsDe = x => (Array.isArray(x.fd) && x.fd.length ? x.fd.map(String) : String(x.f || '').split(',')).map(t => t.replace(/\s*\*(MA|MI|CR)\s*$/, '').trim()).filter(Boolean);
 /* v2 (19/12) : relais GitHub privé (un seul appui) — dépôt et clé passés par la notification */
 const GH_DEPOT = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/.test(P.get('g') || '') ? P.get('g') : '', GH_CLE = /^[A-Za-z0-9_]{20,255}$/.test(P.get('k') || '') ? P.get('k') : '';
@@ -104,11 +109,20 @@ if (!SECRET || !UP || !LIGNE || !PALS.length) {
   $('titre').textContent = '🔧 Mécano Vision — IS' + LIGNE;
   $('sous').textContent = [A.r ? 'Réf ' + A.r : '', A.d || '', 'UP' + UP].filter(Boolean).join(' · ');
   document.querySelectorAll('section.ch').forEach(x => x.hidden = true);
-  $('secPal').querySelector('h2').textContent = 'Cochez les rebuts éjectés par les visions';
-  $('pals').innerHTML = PALS.map((x, k) => { const ds = defsDe(x); return '<div class="vpal"><b>Palette ' + esc(x.n ?? '—') + '</b> · ' + nf(x.q) + ' fl.' + (x.h ? ' · ' + esc(x.h) : '')
-    + (ds.length ? ds : ['Rebut (défaut non précisé)']).map((d, j) => '<label class="vdef"><input type="checkbox" data-vk="' + k + '" data-vd="' + j + '"><span>' + esc(d) + '</span></label>').join('') + '</div>'; }).join('')
-    + '<p class="note">Ne cochez rien pour une palette si aucun rebut n’a été éjecté par les visions.</p>';
-  $('pals').querySelectorAll('input[data-vk]').forEach(c => c.onchange = () => c.closest('label').classList.toggle('on', c.checked));
+  $('par').parentNode.appendChild($('etatListe'));                       /* liste du personnel VC sous « Votre nom » */
+  const opts = cle => '<div class="vopts"><button type="button" class="vo v" data-c="' + cle + '" data-r="v"><b>✅ 🔧</b>Vu par vision<br><small>(après réglage)</small></button>'
+    + '<button type="button" class="vo n" data-c="' + cle + '" data-r="n"><b>🚫</b>Non visionnable</button></div>';
+  if (AL) $('secPal').insertAdjacentHTML('beforebegin', '<section class="valerte"><h2>' + esc(AL.n || 'Hausse des rebuts') + '</h2><div class="t">' + esc(AL.x || '') + '</div>' + opts('al') + '</section>');
+  $('secPal').querySelector('h2').textContent = 'Pour chaque rebut, choisissez';
+  $('pals').innerHTML = PALS.map((x, k) => '<div class="vpal"><b>Palette ' + esc(x.n ?? '—') + '</b> · ' + nf(x.q) + ' fl.' + (x.h ? ' · ' + esc(x.h) : '')
+    + defsV(x).map((d, j) => '<div class="vdn">' + esc(d) + '</div>' + opts(k + '|' + j)).join('') + '</div>').join('')
+    + '<p class="note">Tout est en « Non visionnable » au départ : touchez « Vu par vision » pour ce que la vision a vu.</p>';
+  document.querySelectorAll('.vo.n').forEach(b => { REP[b.dataset.c] = 'n'; b.classList.add('on'); });   /* 21/12 Patrick : tout en non visionnable au départ */
+  document.querySelectorAll('.vo').forEach(b => b.onclick = () => {
+    const c = b.dataset.c;
+    REP[c] = b.dataset.r;
+    document.querySelectorAll('.vo[data-c="' + c + '"]').forEach(x => x.classList.toggle('on', REP[c] === x.dataset.r));
+  });
   $('par').value = ls.get('saisie-par') || '';
   if (GH_DEPOT && GH_CLE) { $('envoyer').textContent = '📤 Envoyer'; $('copier').hidden = true; }
   chargerPersonnel();
@@ -196,13 +210,16 @@ async function chargerPersonnel() {
 function construireVision() {
   const par = $('par').value.trim().replace(/\s+/g, ' ');
   const ev = {};
-  PALS.forEach((x, k) => { const ds = defsDe(x).length ? defsDe(x) : ['Rebut (défaut non précisé)'];
-    ev[x.i] = [...$('pals').querySelectorAll('input[data-vk="' + k + '"]')].filter(c => c.checked).map(c => ds[+c.dataset.vd]); });
+  PALS.forEach((x, k) => { const o = {}; defsV(x).forEach((d, j) => { const r = REP[k + '|' + j]; if (r) o[d] = r; }); ev[x.i] = o; });
+  if (!par) return { err: 'Indiquez votre nom.' };
   const objet = { v: 1, k: 'vis', l: LIGNE, ids: PALS.map(x => x.i), ev, par, t: Date.now() };
+  if (AL && REP.al) objet.al = { k: String(AL.k || ''), n: String(AL.n || ''), x: String(AL.x || ''), r: REP.al };
+  const lib = r => r === 'v' ? 'vu par vision (après réglage)' : 'non visionnable';
   const texte = ['🔧 Mécano Vision IS' + LIGNE,
-    ...PALS.map(x => 'Palette ' + (x.n ?? '—') + ' : ' + (ev[x.i].length ? 'éjecté par vision : ' + ev[x.i].join(', ') : 'rien éjecté')),
+    objet.al ? (AL.n || 'Hausse') + ' : ' + lib(objet.al.r) : '',
+    ...PALS.map(x => { const o = ev[x.i]; const l = Object.entries(o); return 'Palette ' + (x.n ?? '—') + ' : ' + (l.length ? l.map(([d, r]) => d + ' → ' + lib(r)).join(' ; ') : 'non renseigné'); }),
     'Saisi par ' + (par || '?') + ' (téléphone)',
-    '#SAISIE1 ' + jsonVersB64u(objet)].join('\n');
+    '#SAISIE1 ' + jsonVersB64u(objet)].filter(Boolean).join('\n');
   return { texte, par, objet };
 }
 function construire() {
